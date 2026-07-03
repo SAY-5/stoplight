@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "concurrent/map"
-
 module Stoplight
   module Wiring
     # Constructs a fully-wired Light instance from validated configuration.
@@ -33,9 +31,6 @@ module Stoplight
       FAILOVER_DATA_STORE_CONFIG = Stoplight::DataStore::Memory.new
       private_constant :FAILOVER_DATA_STORE_CONFIG
 
-      MEMORY_REGISTRY = Concurrent::Map.new
-      private_constant :MEMORY_REGISTRY
-
       def initialize(config:)
         @config = config
 
@@ -55,8 +50,6 @@ module Stoplight
         )
 
         @wrapped_notifiers = nil
-        @failover_data_store = nil
-        @data_store = nil
       end
 
       def build
@@ -87,28 +80,6 @@ module Stoplight
             circuit_breaker: create_circuit_breaker("notifier:#{notifier.class.name}")
           )
         end
-      end
-
-      def redis_recovery_lock_store
-        Infrastructure::Redis::DataStore::RecoveryLockStore.new(
-          redis:,
-          lock_timeout: config.cool_off_time_in_milliseconds,
-          scripting:
-        )
-      end
-
-      def scripting = Infrastructure::Redis::DataStore::Scripting.new(redis:)
-
-      def memory_recovery_lock_store
-        Infrastructure::Memory::DataStore::RecoveryLockStore.new
-      end
-
-      def failover_data_store
-        @failover_data_store ||= create_data_store(FAILOVER_DATA_STORE_CONFIG)
-      end
-
-      def data_store
-        @data_store ||= create_data_store(data_store_config)
       end
 
       def request_tracker
@@ -150,33 +121,6 @@ module Stoplight
         Domain::Strategies::RedRunStrategy.new(name: @name, cool_off_time: @cool_off_time)
       end
 
-      def create_data_store(data_store_config)
-        case data_store_config
-        when Stoplight::DataStore::Memory
-          memory_registry.compute_if_absent(data_store_config.object_id) do
-            Infrastructure::Memory::DataStore.new(
-              recovery_lock_store: memory_recovery_lock_store,
-              clock:
-            )
-          end
-        when Stoplight::DataStore::Redis
-          Infrastructure::FailSafe::DataStore.new(
-            data_store: Stoplight::Infrastructure::Redis::DataStore.new(
-              clock:,
-              redis: data_store_config.redis,
-              warn_on_clock_skew: data_store_config.warn_on_clock_skew,
-              recovery_lock_store: redis_recovery_lock_store,
-              scripting:
-            ),
-            error_notifier:,
-            failover_data_store:,
-            circuit_breaker: create_circuit_breaker("data_store:fail_safe:redis")
-          )
-        else
-          raise NoMatchingPatternError, data_store_config
-        end
-      end
-
       def redis
         case data_store_config
         when DataStore::Redis
@@ -185,8 +129,6 @@ module Stoplight
           raise TypeError, "Expected Stoplight::DataStore::Redis, got #{data_store_config.class}"
         end
       end
-
-      def memory_registry = MEMORY_REGISTRY
     end
   end
 end

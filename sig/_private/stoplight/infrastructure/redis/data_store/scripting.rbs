@@ -1,7 +1,7 @@
 module Stoplight
   module Infrastructure
     module Redis
-      class DataStore
+      module DataStore
         class Scripting
           SCRIPTS_ROOT: String
 
